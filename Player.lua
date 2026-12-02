@@ -61,14 +61,8 @@ ns.defaults = {
             ranged = { r = 0.45, g = 0.82, b = 0.62 } } },
 }
 
--- FFXIV names: HP, MP, and TP for the energy-like resource. Colours match its gauges.
-local POWER = {
-    MANA = { "MP", { 0.90, 0.45, 0.85 } },
-    ENERGY = { "TP", { 0.95, 0.80, 0.40 } },
-    RAGE = { "RP", { 0.95, 0.38, 0.32 } },
-    FOCUS = { "FP", { 0.95, 0.62, 0.32 } },
-    RUNIC_POWER = { "RP", { 0.35, 0.80, 0.95 } },
-}
+-- FFXIV names: HP, MP, and TP for the energy-like resource, in its gauges' colours (FrogLib's, shared with XIVParty).
+local POWER = FrogLib.Color.XIV_POWER
 
 local MANA = Enum.PowerType and Enum.PowerType.Mana or 0
 -- Power is polled every frame, as Blizzard's player frame does; values the game keeps secret
@@ -80,13 +74,7 @@ local OLD_MAX_GAP = 120
 local SHIFT_MANA_CLASSES = { DRUID = true, PRIEST = true, SHAMAN = true }
 
 local function PowerColor(token, db)
-    local info = POWER[token]
-    local r, g, b = 0.7, 0.7, 0.7
-    if info then r, g, b = unpack(info[2]) end
-    if db.colorMode == "wow" then
-        local wowR, wowG, wowB = Color.PowerToken(token)
-        if wowR then r, g, b = wowR, wowG, wowB end
-    end
+    local _, r, g, b = Color.XIVPower(token, db.colorMode == "wow")
     return r, g, b
 end
 

@@ -1,5 +1,9 @@
 # XIVPlayer
 
+## 0.10.2
+
+- Under the hood: the HP, MP and TP colours are FrogLib's (1.14.0), shared with the new XIVParty. Nothing changes in how it looks.
+
 ## 0.10.1
 
 - Clearer names for the Buffs tab's two choices: "Whitelist: only these" and "Blacklist: all except these", and the list's heading says what it does in each ("only these buffs show" or "every buff shows except these").
