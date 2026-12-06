@@ -231,6 +231,8 @@ function Swing:Apply()
         for _, row in pairs(rows) do Clear(row) end
     end
     self.wasUnlocked = not db.locked
+    -- Off (the default for casters), only the swings themselves are heard: no target, combat or range events.
+    self.tracker:Listen(db.swing.enabled)
     FadeBlizzard()
     self:Layout()
 end

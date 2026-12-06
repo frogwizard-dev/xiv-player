@@ -44,11 +44,21 @@ function Rest:Apply()
     if not text then return end
     local db, settings = ns.db, Settings()
     ns.Media:SetFont(text, db.font, settings.size, db.outline)
-    text:ClearAllPoints()
-    text:SetPoint("RIGHT", self.gauge.bar, "LEFT", -6 + settings.x, settings.y)
+    self:Anchor()
     text:SetText(settings.text)
     text:SetTextColor(settings.color.r, settings.color.g, settings.color.b)
     self:Update()
+end
+
+-- Left of the HP gauge, moved out past the PvP flag while that shows (Flags.lua); on the gauge's line either way.
+function Rest:Anchor()
+    local text = self.text
+    if not text then return end
+    local settings = Settings()
+    local edge = ns.Flags and ns.Flags:Left()
+    local x = edge and math.min(-6, edge - 4) or -6
+    text:ClearAllPoints()
+    text:SetPoint("RIGHT", self.gauge.bar, "LEFT", x + settings.x, settings.y)
 end
 
 function Rest:Update()
@@ -65,7 +75,7 @@ function Rest:Update()
     end
 end
 
--- Its settings, on the Text page (place: that page's placer).
+-- Its settings, on the Status page (place: that page's placer).
 function Rest.BuildSettings(page, place)
     local UI, settings = ns.UI, Settings()
     place(UI.Label(page, "Resting"), 22)
@@ -75,6 +85,6 @@ function Rest.BuildSettings(page, place)
     place(UI.Pair(page, "Nudge", { "x", -300, 300, settings, "x" }, { "y", -100, 100, settings, "y" }), 30)
     place(UI.ColorSwatch(page, "Colour", settings, "color"), 30)
     place(UI.Checkbox(page, "Pulse slowly", settings, "pulse"), 28)
-    place(UI.Help(page, "It sits left of the HP gauge; unlock the bar (Layout) to see it while you nudge it.",
-        400), 24)
+    place(UI.Help(page, "It sits left of the HP gauge (or the PvP flag); unlock the bar (Layout) to see it while "
+        .. "you nudge it.", 400), 24)
 end

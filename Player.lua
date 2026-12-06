@@ -162,6 +162,8 @@ function Player:Init()
     ns.Cast:Init()
     ns.Swing:Init()
     ns.Pet:Init()
+    -- Flags.lua is new in 0.11.0: an update while the game runs only loads it after a restart, not a /reload.
+    if ns.Flags then ns.Flags:Init(frame, self.health.gauge) end
     ns.Rest:Init(frame, self.health.gauge)
 
     frame:RegisterUnitEvent("UNIT_HEALTH", "player")
@@ -233,6 +235,7 @@ function Player:Apply()
     ns.Cast:Apply()
     ns.Swing:Apply()
     ns.Pet:Apply()
+    if ns.Flags then ns.Flags:Apply() end
     ns.Rest:Apply()
     self.manaBlock = false -- re-attach the regen display, in the new style
     self:UpdateHealth(true)
@@ -491,6 +494,12 @@ local function BuildText(page)
     place(UI.Checkbox(page, "Show the five-second rule under the MP gauge", regen, "rule"), 28)
     place(UI.Help(page, "After you spend mana, regen stops for five seconds; a strip under the gauge fills "
         .. "until it starts again. The rate is the game's own (the character sheet's Mana Regen).", 400), 36)
+end
+
+-- What's shown beside the gauges about you: the PvP flag and resting.
+local function BuildStatus(page)
+    local place = UI.Placer()
+    if ns.Flags then ns.Flags.BuildSettings(page, place) end
     ns.Rest.BuildSettings(page, place)
 end
 
@@ -514,9 +523,10 @@ end
 
 function ns.ToggleConfig()
     if not ns.window then
-        ns.window = UI.Window("XIVPlayerConfig", "XIVPlayer", 800, 720, {
+        ns.window = UI.Window("XIVPlayerConfig", "XIVPlayer", 860, 720, {
             { "layout", "Layout", BuildLayout },
             { "text", "Text", BuildText },
+            { "status", "Status", BuildStatus },
             { "cast", "Cast bar", BuildCast },
             { "swing", "Swing timer", ns.Swing.BuildPage },
             { "buffs", "Buffs", function(page) ns.Auras.BuildPage(page, "buffs") end },

@@ -1,5 +1,12 @@
 # XIVPlayer
 
+## 0.11.0
+
+- **PvP flag**: while you're flagged for PvP, your faction's PvP badge shows left of the HP gauge (the free-for-all one where everyone fights everyone), with the time left before the flag drops under it once it's counting down. It's on by default; a new **Status** tab turns it and the countdown on or off, sizes it and nudges it. Unlock the bar (Layout) to see a sample while you place it.
+- The resting "Zzz" settings moved to the Status tab too, and the Zzz moves out past the PvP badge while both show.
+- Lighter with the swing timer off (the default): it no longer listens to every target change, fight and haste change, and stops turning the game's swing range check back on.
+- Shared code (FrogLib 1.26.0): the PvP badge's sample.
+
 ## 0.10.3
 
 - **Spell IDs can be turned off**: the "Spell ID: 123" line on buff and spell tooltips now has a setting, "Show Spell IDs on buff and spell tooltips", on the Buffs and Debuffs tabs. It's on by default, as before; untick it to keep tooltips clean.
