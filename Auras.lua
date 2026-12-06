@@ -8,7 +8,6 @@ ns.Auras = Auras
 -- XIVTarget do: the engine picks and draws the auras from a spell-ID filter, so it keeps working
 -- where addons can't read aura data.
 
-local issecret = FrogLib.issecret
 local AuraKit = FrogLib.Auras
 local KINDS = { "buffs", "debuffs" }
 local SORT = AuraContainerSortMethod and AuraContainerSortMethod.Default
@@ -181,6 +180,7 @@ function Auras.BuildPage(page, kind)
     place(header, 18)
     local help = UI.Help(page, "", 400)
     place(help, 30)
+    place(UI.Checkbox(page, "Show Spell IDs on buff and spell tooltips", ns.db, "spellIDs"), 28)
 
     function Relabel()
         local ordered = Ordered(kind)
@@ -290,18 +290,6 @@ function Auras.BuildPage(page, kind)
     RefreshList()
 end
 
--- Spell IDs on aura and spell tooltips, so adding to a list is "hover, read, type". Left to
--- Personal Resource Tweaks when it's loaded, which adds the same line.
-local idFrame = CreateFrame("Frame")
-idFrame:RegisterEvent("PLAYER_LOGIN")
-idFrame:SetScript("OnEvent", function()
-    if FrogLib.Loaded("PersonalResourceTweaks") then return end
-    if not (TooltipDataProcessor and Enum.TooltipDataType) then return end
-    local function AddID(tooltip, data)
-        local spellID = data and data.id
-        if issecret(spellID) or not spellID then return end
-        tooltip:AddLine("Spell ID: " .. spellID, 0.5, 0.8, 1)
-    end
-    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.UnitAura, AddID)
-    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, AddID)
-end)
+-- Spell IDs on aura and spell tooltips, so adding to a list is "hover, read, type" (FrogLib's, one line
+-- with Personal Resource Tweaks loaded too).
+FrogLib.Util.SpellIDTooltips(function() return ns.db and ns.db.spellIDs end)

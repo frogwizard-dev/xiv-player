@@ -46,6 +46,7 @@ ns.defaults = {
     -- maxMinutes: hide auras lasting longer than this (0 = off); see Auras.lua for why.
     debuffs = { enabled = true, blacklist = {}, max = 16, size = 24, spacing = 2, offsetY = 4, showTimer = true,
         maxMinutes = 0 },
+    spellIDs = true, -- "Spell ID: 123" on aura and spell tooltips, for filling those lists
     -- Your cast bar, centred above the player bar (x/y from the bar's top edge).
     -- Latency: the end of the cast already safe to cast through, shaded. Icon: left of the bar.
     cast = { enabled = true, hideBlizzard = true, width = 260, height = 6, x = 0, y = 70, showTime = true,

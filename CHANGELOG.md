@@ -1,5 +1,10 @@
 # XIVPlayer
 
+## 0.10.3
+
+- **Spell IDs can be turned off**: the "Spell ID: 123" line on buff and spell tooltips now has a setting, "Show Spell IDs on buff and spell tooltips", on the Buffs and Debuffs tabs. It's on by default, as before; untick it to keep tooltips clean.
+- With Personal Resource Tweaks loaded too, the line shows once, and while either addon has it on. Shared code (FrogLib 1.25.0).
+
 ## 0.10.2
 
 - Under the hood: the HP, MP and TP colours are FrogLib's (1.14.0), shared with the new XIVParty. Nothing changes in how it looks.
