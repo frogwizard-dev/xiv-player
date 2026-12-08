@@ -73,6 +73,8 @@ local SECRET_POLL = 0.05
 local OLD_MAX_GAP = 120
 -- Classes whose gauge can show something other than the mana they still have underneath.
 local SHIFT_MANA_CLASSES = { DRUID = true, PRIEST = true, SHAMAN = true }
+-- Classes with no mana at all: their casts aren't looked up for a mana cost.
+local NO_MANA_CLASSES = { WARRIOR = true, ROGUE = true, DEATHKNIGHT = true }
 
 local function PowerColor(token, db)
     local _, r, g, b = Color.XIVPower(token, db.colorMode == "wow")
@@ -174,7 +176,10 @@ function Player:Init()
     pcall(frame.RegisterUnitEvent, frame, "UNIT_POWER_FREQUENT", "player")
     frame:RegisterUnitEvent("UNIT_MAXPOWER", "player")
     frame:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player")
-    frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    -- (Every mana user, whatever the gauges show: a cat or bear form's casts still start the five-second rule.)
+    if not NO_MANA_CLASSES[select(2, UnitClass("player"))] then
+        frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    end
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
     frame:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -329,17 +334,21 @@ function Player:UpdateHealth(instant)
     shieldText:SetTextColor(absorbColor.r, absorbColor.g, absorbColor.b)
     local healthColor = db.healthColor
     Tint(self.health, healthColor.r, healthColor.g, healthColor.b)
-    -- The values may be secret: FrogLib's template only hands them to SetFormattedText.
-    UI.SetTemplateText(self.health.number, db.healthText,
-        { value = value, max = max, percent = Unit.HealthPercent("player") })
+    -- The values may be secret: FrogLib's template only hands them to SetFormattedText. One table, reused.
+    local values = self.health.values or {}
+    self.health.values = values
+    values.value, values.max, values.percent = value, max, Unit.HealthPercent("player")
+    UI.SetTemplateText(self.health.number, db.healthText, values)
 end
 
 -- A block's gauge and number from your power of that type; instant: no easing (a change of form
 -- or a reload). The values may be secret: they only go to the gauge and the text.
 local function PaintPower(block, powerType, value, max, instant)
     block.gauge:SetValues(value, max, instant)
-    UI.SetTemplateText(block.number, ns.db.powerText,
-        { value = value, max = max, percent = Unit.PowerPercent("player", powerType) })
+    local values = block.values or {}
+    block.values = values
+    values.value, values.max, values.percent = value, max, Unit.PowerPercent("player", powerType)
+    UI.SetTemplateText(block.number, ns.db.powerText, values)
     if powerType == MANA then ns.Regen:OnMana(value, max) end
 end
 
@@ -449,6 +458,9 @@ local function BuildLayout(page)
     local place = UI.Placer()
     place(UI.Checkbox(page, "Unlock to move (drag the bar)",
         function() return not db.locked end, function(value) db.locked = not value end), 28)
+    place(UI.Position(page, "Position", function() return Player.frame end, db, "point"), 26)
+    place(UI.Help(page, "Where the middle of the bar sits, from the middle of the screen (right and up are +). "
+        .. "Type a number and press Enter, or drag the bar while it's unlocked.", 400), 32)
     place(UI.Checkbox(page, "Click to target yourself, right-click for your menu", db, "clicks"), 28)
     place(UI.Checkbox(page, "Hide Blizzard's player frame", db, "hidePlayerFrame"), 34)
     place(UI.Stepper(page, "Scale", 0.5, 2, 0.05, db, "scale", "%.2f"), 26)
@@ -533,7 +545,7 @@ function ns.ToggleConfig()
             { "debuffs", "Debuffs", function(page) ns.Auras.BuildPage(page, "debuffs") end },
             { "pet", "Pet", ns.Pet.BuildPage },
             { "pettarget", "Pet's target", ns.Pet.BuildTargetPage },
-        }, { fitTabs = true })
+        }, { fitTabs = true, news = ADDON })
         return
     end
     ns.window:SetShown(not ns.window:IsShown())
@@ -552,6 +564,7 @@ loader:RegisterEvent("ADDON_LOADED")
 loader:RegisterEvent("PLAYER_LOGIN")
 loader:SetScript("OnEvent", function(_, event, addonName)
     if event == "ADDON_LOADED" and addonName == ADDON then
+        local fresh = XIVPlayerDB == nil -- a new install: no "updated" line
         XIVPlayerDB = XIVPlayerDB or {}
         local db = XIVPlayerDB
         -- 0.1 -> 0.2: framed style, Michroma and new sizes, where the old defaults were untouched.
@@ -568,6 +581,7 @@ loader:SetScript("OnEvent", function(_, event, addonName)
         if type(db.font) == "string" and db.font:find("KronaOne", 1, true) then db.font = nil end
         CopyDefaults(ns.defaults, db)
         ns.db = db
+        FrogLib.News.Add(ADDON, ns.news, XIVPlayerDB, fresh, "/xivp")
     elseif event == "PLAYER_LOGIN" then
         Player:Init()
     end

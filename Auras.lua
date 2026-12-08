@@ -16,7 +16,9 @@ local SORT_DIR = AuraContainerSortDirection and AuraContainerSortDirection.Norma
 local TIMER_FONT = "Interface\\AddOns\\XIVPlayer\\Fonts\\SourceSans3.ttf"
 local TIMER_ROOM = 12 -- the countdown prints under each icon, FFXIV-style
 
-local containers, signatures, groupKeys = {}, {}, {}
+-- Per kind: the container, made once, and its groups: keys (in the order added), on[key], given[key] (what its
+-- filters were made from, so the same aren't given again).
+local containers, groups, holders = {}, {}, {}
 local styled = { buffs = {}, debuffs = {} }
 
 local function StyleButton(parts)
@@ -49,81 +51,127 @@ local function Layout(settings)
         lineSpacing = settings.spacing + (settings.showTimer and TIMER_ROOM or 0) }
 end
 
--- Whatever changes which groups exist; groups can't be removed, so a change means a rebuild.
--- Buffs in whitelist mode: one group per listed spell, in order. Everything else: one group of all
+-- Buffs in whitelist mode: one single-slot group per listed spell, in order. Everything else: one group of all
 -- but a blacklist.
 local function Ordered(kind)
     return kind == "buffs" and ns.db.buffs.mode ~= "blacklist"
 end
 
-local function Signature(kind)
+-- The blacklist group's filters, and the text they're made from. On a unit you can assist (you too) the engine
+-- ignores spell-ID filters for debuffs, but for the few it never hides from addons (EllesmereUI's "identity gate");
+-- buffs take them. Duration works on both, so long auras (Boosted Rest's hour) can go by a cap instead; it also
+-- drops those with no duration.
+local function Blacklist(kind)
     local settings = ns.db[kind]
-    if Ordered(kind) then return "w|" .. table.concat(settings.list, ",") end
-    return "b|" .. settings.max .. "|" .. (settings.maxMinutes or 0) .. "|" .. table.concat(settings.blacklist, ",")
+    local filters = {}
+    for _, spellID in ipairs(settings.blacklist) do
+        filters.excludeSpellIDs = filters.excludeSpellIDs or {}
+        filters.excludeSpellIDs[spellID] = true
+    end
+    if (settings.maxMinutes or 0) > 0 then filters.maxDuration = settings.maxMinutes * 60 end
+    return next(filters) and filters or nil, table.concat(settings.blacklist, ",") .. "|" .. (settings.maxMinutes or 0)
 end
 
-local function Build(kind)
-    local settings = ns.db[kind]
-    AuraKit.Release(containers[kind])
-    containers[kind] = nil
+-- One container per kind for the whole session: the engine never frees an aura group's buttons (ten at a time),
+-- so building a new one for each change left the old one's behind. Groups are only ever added; after that they're
+-- switched on and off and given new filters.
+local function Container(kind)
+    if containers[kind] then return containers[kind] end
     local container = AuraKit.NewContainer(ns.Player.frame)
-    if not container then return end
-
-    -- Placed before anything else: a container without a renderable rect never shows an aura.
+    if not container then return nil end
+    -- Placed before anything else (a container without a renderable rect never shows an aura), and only once: it's
+    -- pinned to a holder of ours, which is what moves.
+    local holder = CreateFrame("Frame", nil, ns.Player.frame)
+    holder:SetSize(1, 1)
+    holders[kind] = holder
+    container:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT")
     containers[kind] = container
+    groups[kind] = { keys = {}, on = {}, given = {} }
     Auras:Anchor()
     AuraKit.Flow(container, "BOTTOMLEFT", "RIGHT", "UP")
+    return container
+end
 
-    styled[kind] = {}
-    local keys, init, layout = {}, MakeInit(kind), Layout(settings)
-    local function Add(key, filter, opts)
-        opts.sortMethod, opts.sortDirection = SORT, SORT_DIR
-        opts.initializeFrame, opts.layout = init, layout
-        if pcall(container.AddAuraGroup, container, key, filter, opts) then keys[#keys + 1] = key end
+local function AddGroup(kind, key, filter, opts, given)
+    local container, state = containers[kind], groups[kind]
+    opts.sortMethod, opts.sortDirection = SORT, SORT_DIR
+    opts.initializeFrame, opts.layout = MakeInit(kind), Layout(ns.db[kind])
+    if pcall(container.AddAuraGroup, container, key, filter, opts) then
+        state.keys[#state.keys + 1] = key
+        state.on[key], state.given[key] = true, given
     end
-    if Ordered(kind) then
-        -- One single-slot group per spell keeps the whitelist's order.
-        for i, spellID in ipairs(settings.list) do
-            Add("w" .. i, "HELPFUL", { maxFrameCount = 1, candidateFilters = { includeSpellIDs = { [spellID] = true } } })
+end
+
+-- A group on or off, and (on) given new filters: each only on a change, as every one makes the engine parse
+-- every aura again.
+local function SetGroup(kind, key, on, filters, given)
+    local container, state = containers[kind], groups[kind]
+    if on and state.given[key] ~= given and pcall(container.SetAuraGroupCandidateFilters, container, key, filters) then
+        state.given[key] = given
+    end
+    if state.on[key] ~= on and pcall(container.SetAuraGroupEnabled, container, key, on) then state.on[key] = on end
+end
+
+local function OnlySpell(spellID) return { includeSpellIDs = { [spellID] = true } } end
+
+-- The groups as the settings want them.
+local function Sync(kind)
+    local settings = ns.db[kind]
+    local container = Container(kind)
+    if not container then return end
+    local state = groups[kind]
+    local ordered = Ordered(kind)
+    local listed = ordered and settings.list or {}
+    for i, spellID in ipairs(listed) do
+        local key = "w" .. i
+        if state.on[key] == nil then
+            AddGroup(kind, key, "HELPFUL", { maxFrameCount = 1, candidateFilters = OnlySpell(spellID) }, spellID)
+        else
+            SetGroup(kind, key, true, OnlySpell(spellID), spellID)
+        end
+    end
+    -- Past the list's end (it got shorter, or it's the blacklist's turn): off.
+    local i = #listed + 1
+    while state.on["w" .. i] ~= nil do
+        SetGroup(kind, "w" .. i, false)
+        i = i + 1
+    end
+    local filters, given = Blacklist(kind)
+    if state.on.all == nil then
+        if not ordered then
+            AddGroup(kind, "all", kind == "buffs" and "HELPFUL" or "HARMFUL",
+                { maxFrameCount = settings.max, candidateFilters = filters }, given)
         end
     else
-        -- On a unit you can assist (you too) the engine ignores spell-ID filters for debuffs, but for
-        -- the few it never hides from addons (EllesmereUI's "identity gate"); buffs take them. Duration
-        -- works on both, so long auras (Boosted Rest's hour) can go by a cap instead; it also drops
-        -- those with no duration.
-        local filters = {}
-        local exclude = {}
-        for _, spellID in ipairs(settings.blacklist) do exclude[spellID] = true end
-        if next(exclude) then filters.excludeSpellIDs = exclude end
-        if (settings.maxMinutes or 0) > 0 then filters.maxDuration = settings.maxMinutes * 60 end
-        Add("all", kind == "buffs" and "HELPFUL" or "HARMFUL",
-            { maxFrameCount = settings.max, candidateFilters = next(filters) and filters or nil })
+        SetGroup(kind, "all", not ordered, filters, given)
+        if not ordered then pcall(container.SetAuraGroupMaxFrameCount, container, "all", settings.max) end
     end
-    groupKeys[kind] = keys
-    -- Unit last: the engine only listens for aura events once the container has groups.
-    container:SetUnit("player")
-    container:UpdateAllAuras()
-    signatures[kind] = Signature(kind)
+    -- Unit last, the first time: the engine only listens for aura events once the container has groups.
+    if not state.bound then
+        container:SetUnit("player")
+        container:UpdateAllAuras()
+        state.bound = true
+    end
 end
 
 -- Buffs over the HP gauge, debuffs over the MP gauge.
 function Auras:Anchor()
     local over = { buffs = ns.Player.health.gauge.bar, debuffs = ns.Player.power.gauge.bar }
-    for kind, container in pairs(containers) do
+    for kind, holder in pairs(holders) do
         local settings = ns.db[kind]
-        container:ClearAllPoints()
-        container:SetPoint("BOTTOMLEFT", over[kind], "TOPLEFT", 0, settings.offsetY + (settings.showTimer and TIMER_ROOM or 0))
+        holder:ClearAllPoints()
+        holder:SetPoint("BOTTOMLEFT", over[kind], "TOPLEFT", 0, settings.offsetY + (settings.showTimer and TIMER_ROOM or 0))
     end
 end
 
 function Auras:Apply()
     for _, kind in ipairs(KINDS) do
         local settings = ns.db[kind]
-        if not containers[kind] or signatures[kind] ~= Signature(kind) then Build(kind) end
+        Sync(kind)
         local container = containers[kind]
         if container then
             local layout = Layout(settings)
-            for _, key in ipairs(groupKeys[kind]) do
+            for _, key in ipairs(groups[kind].keys) do
                 pcall(container.SetAuraGroupLayout, container, key, layout)
             end
             AuraKit.SetLineSize(container, ns.db.width + 0.4)

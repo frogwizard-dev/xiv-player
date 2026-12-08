@@ -2,7 +2,7 @@
 ## Title: XIVPlayer
 ## Category: Frog Wizard
 ## Notes: An FFXIV-style player bar: thin HP and power gauges with the label and a large number underneath.
-## Version: 0.11.0
+## Version: 0.11.1
 ## X-Curse-Project-ID: 1719646
 ## OptionalDeps: EllesmereUI
 ## SavedVariables: XIVPlayerDB
@@ -10,6 +10,7 @@
 ## AddonCompartmentFunc: XIVPlayer_OnCompartmentClick
 
 Libs\FrogLib\FrogLib.xml
+News.lua
 Kit.lua
 Auras.lua
 Cast.lua

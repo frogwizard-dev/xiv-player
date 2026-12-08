@@ -47,6 +47,9 @@ local SAMPLE = { name = "Wolf", value = 820, max = 1000, percent = 82 }
 local SAMPLE_TARGET = { name = "Kobold Miner", value = 300, max = 500, percent = 60 }
 local WORDS = { "name" }
 local POLL = 0.05
+-- The pet's target's name in the colour of how it feels about you.
+local TARGET_COLORS = { hostile = { r = 0.95, g = 0.4, b = 0.35 }, neutral = { r = 0.95, g = 0.85, b = 0.4 },
+    friendly = { r = 0.5, g = 0.9, b = 0.5 }, class = true, fallback = { r = 1, g = 1, b = 1 } }
 
 local function Settings() return ns.db.pet end
 
@@ -90,6 +93,7 @@ function Pet:Init()
     mask:SetAllPoints(frame.portrait)
     frame.portrait:AddMaskTexture(mask)
     frame.happiness = frame:CreateTexture(nil, "OVERLAY")
+    self.mood = false -- the happiness atlas shown (nil: none); false: not drawn yet
 
     local target = Frame("XIVPlayerPetTargetFrame", function(point) Settings().target.point = point end)
     self.target = target
@@ -114,22 +118,31 @@ function Pet:Init()
         if unit and unit ~= "pet" and unit ~= "player" and event ~= "PLAYER_ENTERING_WORLD" then return end
         self:Update(true)
     end)
-    -- Health and power, the target's too, read often: the pet's target sends no events of its own.
+    -- The pet's health and power from their own events.
+    local stats = CreateFrame("Frame")
+    for _, event in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_MAXPOWER" }) do
+        pcall(stats.RegisterUnitEvent, stats, event, "pet")
+    end
+    if not pcall(stats.RegisterUnitEvent, stats, "UNIT_POWER_FREQUENT", "pet") then
+        pcall(stats.RegisterUnitEvent, stats, "UNIT_POWER_UPDATE", "pet")
+    end
+    stats:SetScript("OnEvent", function() self:UpdatePet(false) end)
+    -- The pet's target sends no events of its own, the pet's range has none, and its resource's come only every couple
+    -- of seconds while it fills smoothly: read often while a pet is out; with none, nothing runs (UNIT_PET brings one
+    -- back).
     local since = 0
-    frame:SetScript("OnUpdate", function(_, elapsed)
+    -- (On UIParent: it runs while the pet's frame is hidden too, a dead pet's or its target's frame alone.)
+    local poller = CreateFrame("Frame", nil, UIParent)
+    poller:Hide()
+    poller:SetScript("OnUpdate", function(_, elapsed)
         since = since + elapsed
         if since < POLL then return end
         since = 0
-        self:Update(false)
+        self:UpdatePower()
+        self:UpdateRange()
+        self:UpdateTarget(false)
     end)
-    -- The frame hides with no pet; this keeps the target's frame (and the sample) going then.
-    target:SetScript("OnUpdate", function(_, elapsed)
-        if frame:IsShown() then return end
-        since = since + elapsed
-        if since < POLL then return end
-        since = 0
-        self:Update(false)
-    end)
+    self.poller = poller
 end
 
 ------------------------------------------------------------------------------
@@ -159,7 +172,7 @@ local function Lay(frame, db, sizes, showHealth, showPower, portrait)
         frame.portrait:SetPoint("LEFT", frame, "LEFT", 0, 0)
         x = size + 6
     end
-    ns.Media:SetFont(frame.name, db.font, sizes.nameSize, db.outline)
+    ns.Media:SetNameFont(frame.name, db.font, sizes.nameSize, db.outline) -- names in any alphabet
     local top = sizes.nameSize + 4
     frame.name:ClearAllPoints()
     frame.name:SetPoint("TOPLEFT", frame, "TOPLEFT", x + 2, 0)
@@ -242,7 +255,9 @@ end
 
 local function Paint(block, value, max, percent, name, texts, instant)
     block.gauge:SetValues(value, max, instant)
-    local values = { value = value, max = max, percent = percent, name = name }
+    local values = block.values or {}
+    block.values = values
+    values.value, values.max, values.percent, values.name = value, max, percent, name
     UI.SetTemplateText(block.number, texts.left, values, WORDS)
     UI.SetTemplateText(block.center, texts.center, values, WORDS)
     UI.SetTemplateText(block.right, texts.right, values, WORDS)
@@ -253,7 +268,9 @@ end
 local function Fill(frame, unit, sample, shown, instant)
     local db = ns.db
     local name = sample and sample.name or Unit.Name(unit)
-    UI.SetTemplateText(frame.name, shown.nameText, { name = name }, WORDS)
+    local nameValues = frame.nameValues or {}
+    frame.nameValues, nameValues.name = nameValues, name
+    UI.SetTemplateText(frame.name, shown.nameText, nameValues, WORDS)
     frame.name:SetTextColor(1, 1, 1)
     -- HP
     local healthColor = db.healthColor
@@ -284,14 +301,21 @@ local function Fill(frame, unit, sample, shown, instant)
     Paint(frame.power, power, powerMax, powerPercent, name, shown.powerTexts, instant)
 end
 
+-- Everything: the pet's frame, its range, its target's frame (and the poller on or off).
 function Pet:Update(full)
-    local frame, target = self.frame, self.target
+    if not self.frame then return end
+    self.poller:SetShown(Settings().enabled and UnitExists("pet") and true or false)
+    self:UpdatePet(full)
+    self:UpdateTarget(full)
+end
+
+-- The pet's frame (its health and power events, and everything else about it).
+function Pet:UpdatePet(full)
+    local frame = self.frame
     if not frame then return end
     local db, settings = ns.db, Settings()
     local instant = full or not settings.smooth
     local unlocked = not db.locked
-
-    -- The pet's frame.
     local has = UnitExists("pet")
     local show = settings.enabled and (has or unlocked or settings.noPet == "empty")
     local dead = has and Safe(UnitIsDeadOrGhost("pet"))
@@ -300,8 +324,10 @@ function Pet:Update(full)
     if show then
         local sample = (not has) and unlocked and SAMPLE or nil
         if has or sample then
-            Fill(frame, "pet", sample, { nameText = settings.nameText, healthTexts = settings.health,
-                powerTexts = settings.power }, instant)
+            local shown = self.shown or {}
+            self.shown = shown
+            shown.nameText, shown.healthTexts, shown.powerTexts = settings.nameText, settings.health, settings.power
+            Fill(frame, "pet", sample, shown, instant)
         else
             -- An empty frame: the gauges at nothing, no text.
             for _, key in ipairs({ "health", "power" }) do
@@ -317,45 +343,81 @@ function Pet:Update(full)
         if full and not has then frame.portrait:SetTexture(nil) end
         -- Happiness: a hunter's pet's face, or a sample while unlocked.
         local mood = has and Unit.PetHappiness() or (unlocked and 3) or nil
-        local atlas = mood and Unit.HAPPINESS_ATLAS[mood]
-        if atlas and settings.happiness.shown then
-            frame.happiness:SetAtlas(atlas)
-            frame.happiness:Show()
-        else
-            frame.happiness:Hide()
+        local atlas = mood and settings.happiness.shown and Unit.HAPPINESS_ATLAS[mood] or nil
+        if atlas ~= self.mood then
+            self.mood = atlas
+            if atlas then frame.happiness:SetAtlas(atlas) end
+            frame.happiness:SetShown(atlas ~= nil)
         end
-        -- Dead: dimmed; out of range: dimmed (the game works the opacity out when range is secret).
-        if dead and settings.dead == "dim" then
-            frame:SetAlpha(settings.deadAlpha)
-        elseif has and settings.range and UnitInRange then
-            local inRange, checked = UnitInRange("pet")
-            if issecret(inRange) and frame.SetAlphaFromBoolean then
-                frame:SetAlphaFromBoolean(inRange, 1, settings.rangeAlpha)
-            elseif not issecret(inRange) and checked and not inRange then
-                frame:SetAlpha(settings.rangeAlpha)
-            else
-                frame:SetAlpha(1)
-            end
+        self:UpdateRange()
+    end
+end
+
+-- The pet's resource between its events (Blizzard's own pet frame reads it every frame too): painted when it changed,
+-- or every time while it's secret (it can't be compared).
+function Pet:UpdatePower()
+    local frame, shown = self.frame, self.shown
+    if not (frame and shown and frame:IsShown() and UnitExists("pet")) then return end
+    local powerType = Safe(UnitPowerType("pet")) or 0
+    local power, powerMax = UnitPower("pet", powerType), UnitPowerMax("pet", powerType)
+    if issecret(power) or issecret(powerMax) then
+        self.lastPower = nil
+    elseif power == self.lastPower and powerMax == self.lastPowerMax then
+        return
+    else
+        self.lastPower, self.lastPowerMax = power, powerMax
+    end
+    Paint(frame.power, power, powerMax, Unit.PowerPercent("pet", powerType), frame.nameValues and frame.nameValues.name,
+        shown.powerTexts, not Settings().smooth)
+end
+
+-- Dead: dimmed; out of range: dimmed (the game works the opacity out when range is secret). Polled: range has no
+-- event.
+function Pet:UpdateRange()
+    local frame, settings = self.frame, Settings()
+    if not (frame and frame:IsShown()) then return end
+    local has = UnitExists("pet")
+    local dead = has and Safe(UnitIsDeadOrGhost("pet"))
+    if dead and settings.dead == "dim" then
+        frame:SetAlpha(settings.deadAlpha)
+    elseif has and settings.range and UnitInRange then
+        local inRange, checked = UnitInRange("pet")
+        if issecret(inRange) and frame.SetAlphaFromBoolean then
+            frame:SetAlphaFromBoolean(inRange, 1, settings.rangeAlpha)
+        elseif not issecret(inRange) and checked and not inRange then
+            frame:SetAlpha(settings.rangeAlpha)
         else
             frame:SetAlpha(1)
         end
+    else
+        frame:SetAlpha(1)
     end
+end
 
-    -- The pet's target.
+-- The pet's target's frame: polled, as it sends no events of its own.
+function Pet:UpdateTarget(full)
+    local target = self.target
+    if not target then return end
+    local db, settings = ns.db, Settings()
+    local instant = full or not settings.smooth
+    local unlocked = not db.locked
+    local has = UnitExists("pet")
     local targetSettings = settings.target
     local hasTarget = has and UnitExists("pettarget")
     local showTarget = settings.enabled and targetSettings.enabled and (hasTarget or unlocked)
     target:SetShown(showTarget and true or false)
     if showTarget then
-        Fill(target, "pettarget", (not hasTarget) and SAMPLE_TARGET or nil,
-            { nameText = targetSettings.nameText,
-                healthTexts = { left = targetSettings.healthText, center = "", right = "" },
-                powerTexts = { left = targetSettings.powerText, center = "", right = "" } }, instant)
+        local shown = self.targetShown
+        if not shown then
+            shown = { healthTexts = { center = "", right = "" }, powerTexts = { center = "", right = "" } }
+            self.targetShown = shown
+        end
+        shown.nameText = targetSettings.nameText
+        shown.healthTexts.left, shown.powerTexts.left = targetSettings.healthText, targetSettings.powerText
+        Fill(target, "pettarget", (not hasTarget) and SAMPLE_TARGET or nil, shown, instant)
         -- Its name in the colour of how it feels about you.
         if hasTarget then
-            local r, g, b = FrogLib.Color.Unit("pettarget", { hostile = { r = 0.95, g = 0.4, b = 0.35 },
-                neutral = { r = 0.95, g = 0.85, b = 0.4 }, friendly = { r = 0.5, g = 0.9, b = 0.5 },
-                class = true, fallback = { r = 1, g = 1, b = 1 } })
+            local r, g, b = FrogLib.Color.Unit("pettarget", TARGET_COLORS)
             if r then target.name:SetTextColor(r, g, b) end
         end
     end
@@ -387,7 +449,8 @@ function Pet.BuildPage(page)
     local right = RightColumn()
     place(UI.Checkbox(page, "A frame for my pet", settings, "enabled"), 26)
     place(UI.Checkbox(page, "Hide Blizzard's pet frame", settings, "hideBlizzard"), 26)
-    place(UI.Checkbox(page, "Click to target my pet, right-click for its menu", settings, "clicks"), 30)
+    place(UI.Checkbox(page, "Click to target my pet, right-click for its menu", settings, "clicks"), 28)
+    place(UI.Position(page, "Position", function() return Pet.frame end, settings, "point"), 30)
     place(UI.Stepper(page, "Scale", 0.5, 2, 0.05, settings, "scale", "%.2f"), 26)
     place(UI.Stepper(page, "Gauge width", 40, 300, 5, settings, "width"), 26)
     place(UI.Stepper(page, "Gauge height", 2, 16, 1, settings, "height"), 26)
@@ -414,14 +477,16 @@ function Pet.BuildPage(page)
     right(UI.Stepper(page, "Left / right", -100, 100, 1, happiness, "x"), 26, 20)
     right(UI.Stepper(page, "Up / down", -100, 100, 1, happiness, "y"), 34, 20)
     right(UI.Help(page, "Words: |cffffd100value|r, |cffffd100max|r, |cffffd100percent|r (|cffffd100percent.1|r), "
-        .. "|cffffd100name|r. Empty hides a text. Unlock (Layout tab) to drag the frame; a sample shows with no pet. "
-        .. "Style, texture and font are the player bar's.", 300), 70)
+        .. "|cffffd100name|r. Empty hides a text. Position: the frame's middle from the middle of the screen; or unlock (Layout tab) and "
+        .. "drag it. A sample shows with no pet while unlocked. "
+        .. "Style, texture and font are the player bar's.", 300), 84)
 end
 
 function Pet.BuildTargetPage(page)
     local target = Settings().target
     local place = UI.Placer()
-    place(UI.Checkbox(page, "A frame for my pet's target", target, "enabled"), 30)
+    place(UI.Checkbox(page, "A frame for my pet's target", target, "enabled"), 28)
+    place(UI.Position(page, "Position", function() return Pet.target end, target, "point"), 30)
     place(UI.Stepper(page, "Scale", 0.5, 2, 0.05, target, "scale", "%.2f"), 26)
     place(UI.Stepper(page, "Gauge width", 40, 300, 5, target, "width"), 26)
     place(UI.Stepper(page, "Gauge height", 2, 16, 1, target, "height"), 26)
@@ -434,5 +499,6 @@ function Pet.BuildTargetPage(page)
     place(UI.TextBox(page, "HP text", target, "healthText"), 28)
     place(UI.TextBox(page, "Resource text", target, "powerText"), 30)
     place(UI.Help(page, "Shown while your pet has a target (a sample while unlocked). Its name is coloured by how the "
-        .. "target feels about you. Unlock on the Layout tab to drag it on its own.", 400), 40)
+        .. "target feels about you. Type its position (its middle from the middle of the screen), or unlock on the Layout "
+        .. "tab and drag it.", 400), 40)
 end

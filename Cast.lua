@@ -21,15 +21,14 @@ local FAIL_COLOR = { 0.85, 0.2, 0.15 }
 -- Blizzard's own cast bar
 ------------------------------------------------------------------------------
 
--- Hidden by FrogLib's Hider, or EllesmereUI's shared switch when it's loaded so the two agree. Both of
--- them: with the gamepad interface on, the game casts on GamepadPlayerCastingBarFrame instead.
+-- Hidden by FrogLib's Hider, or EllesmereUI's shared switch when it's loaded so the two agree. The gamepad
+-- interface casts on PlayerCastingBarFrame too (its own gamepad cast bar went after the beta).
 local function SuppressBlizzard(on)
     if _G.EllesmereUI and EllesmereUI.SetPlayerCastBarSuppressed then
         EllesmereUI.SetPlayerCastBarSuppressed("XIVPlayer", on)
     else
         FrogLib.Hider.Set(ADDON, "PlayerCastingBarFrame", on)
     end
-    FrogLib.Hider.Set(ADDON, "GamepadPlayerCastingBarFrame", on)
 end
 
 ------------------------------------------------------------------------------
@@ -95,15 +94,12 @@ function Cast:Init()
         CastKit.ShowTime(bar, self.time)
     end)
 
-    for _, event in ipairs(CastKit.EVENTS) do
-        pcall(frame.RegisterUnitEvent, frame, event, "player")
-    end
-    pcall(frame.RegisterUnitEvent, frame, "UNIT_SPELLCAST_SENT", "player")
+    -- Events: in Apply, only while the bar is on (and the send only for latency).
     frame:SetScript("OnEvent", function(_, event, _, _, _, interruptedBy)
         if event == "UNIT_SPELLCAST_SENT" then
             self.sentAt = GetTime()
         else
-            if STARTS[event] then self:MeasureLatency() end
+            if STARTS[event] and self.hearingSent then self:MeasureLatency() end
             self:Update(event, interruptedBy)
         end
     end)
@@ -131,6 +127,22 @@ function Cast:Apply()
     self.icon:ClearAllPoints()
     self.icon:SetPoint("BOTTOMRIGHT", gauge.bar, "BOTTOMLEFT", -6, 0)
     SuppressBlizzard(settings.enabled and settings.hideBlizzard)
+    -- Your casts heard only while the bar is on, the send only while latency shows too (it's what measures it).
+    local listen = settings.enabled and true or false
+    if listen ~= self.listening then
+        self.listening = listen
+        for _, event in ipairs(CastKit.EVENTS) do
+            if listen then pcall(frame.RegisterUnitEvent, frame, event, "player")
+            else pcall(frame.UnregisterEvent, frame, event) end
+        end
+    end
+    local sent = listen and settings.showLatency and true or false
+    if sent ~= self.hearingSent then
+        self.hearingSent = sent
+        if sent then pcall(frame.RegisterUnitEvent, frame, "UNIT_SPELLCAST_SENT", "player")
+        else pcall(frame.UnregisterEvent, frame, "UNIT_SPELLCAST_SENT") end
+        self.sentAt = nil
+    end
     self:Update()
 end
 

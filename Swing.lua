@@ -56,15 +56,25 @@ local function UpdateRange()
     end
 end
 
-local sinceRange = 0
-local function OnUpdate(_, elapsed)
-    if not ns.db.locked then return end -- samples stand still
-    local now = GetTime()
+-- Runs only while a swing does: it stops once every timer has run out (or while the samples stand still), and a
+-- swing starting sets it going again. The time text is written 20 times a second, as the cast bar's is.
+local TEXT_EVERY = 0.05
+local sinceRange, sinceText = 0, TEXT_EVERY
+local function OnUpdate(frame, elapsed)
+    if not ns.db.locked then
+        frame:SetScript("OnUpdate", nil)
+        return
+    end
+    local now, running = GetTime(), false
+    sinceText = sinceText + elapsed
+    local writeText = sinceText >= TEXT_EVERY and ns.db.swing.showTime
+    if sinceText >= TEXT_EVERY then sinceText = 0 end
     for _, row in pairs(rows) do
         local done, left = Swing.tracker:Progress(row.hand, now)
         if done then
+            running = true
             SetFill(row, done)
-            if ns.db.swing.showTime then row.time:SetFormattedText("%.1f", left) end
+            if writeText then row.time:SetFormattedText("%.1f", left) end
         elseif left then
             Clear(row) -- it has run out this moment
         end
@@ -74,6 +84,7 @@ local function OnUpdate(_, elapsed)
         sinceRange = 0
         UpdateRange()
     end
+    if not running then frame:SetScript("OnUpdate", nil) end
 end
 
 -- Blizzard's bars, faded out: opacity only, so they keep their place in Edit Mode's layout.
@@ -134,7 +145,6 @@ function Swing:Init()
         rows[hand.type] = row
         Clear(row)
     end
-    frame:SetScript("OnUpdate", OnUpdate)
 
     -- Swings, combat, target, range, weapons and Blizzard's bars loading, from FrogLib's tracker. An attack speed
     -- change (every haste proc) only lays the rows out again when which hands have a weapon changed.
@@ -145,12 +155,18 @@ function Swing:Init()
         return key
     end
     self.tracker = SwingKit.NewTracker({
+        listen = ns.db.swing.enabled, -- off (the default for casters): only the swings, till Apply says otherwise
         accept = function() return ns.db.locked end, -- the samples stand still
+        onStart = function()
+            sinceText = TEXT_EVERY -- its time shows at once
+            frame:SetScript("OnUpdate", OnUpdate)
+        end,
         onShown = function() self:UpdateShown() end,
         onRange = UpdateRange,
         onLayout = function(event)
             local key = HandsKey()
-            if event == "UNIT_ATTACK_SPEED" and key == handsKey then return end
+            -- (A haste proc or a new piece of armour leaves the hands as they were: nothing to lay out.)
+            if (event == "UNIT_ATTACK_SPEED" or event == "PLAYER_EQUIPMENT_CHANGED") and key == handsKey then return end
             handsKey = key
             self:Layout()
         end,

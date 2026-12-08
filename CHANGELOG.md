@@ -1,5 +1,14 @@
 # XIVPlayer
 
+## 0.11.1
+
+- **Type where things go**: the Layout, Pet and Pet's target pages have a Position row, x and y of the frame's middle from the middle of the screen (right and up are +), so you can line frames up exactly. Type a number and press Enter, or use - and + (shift-click for 10); the numbers follow along while you drag. Every number in the settings can be typed now as well as stepped with - and +: click it, type, press Enter (Escape puts it back). That covers the cast bar's and swing timers' left/right and up/down too.
+
+- **Lighter**: changing a buff list, blacklist or count changes the icons in place, where each change used to build a new set and leave the old one in memory. The pet bar redraws its HP and resource only when they change, where it used to redraw everything twenty times a second (the resource, its range and its target's frame are still checked that often, as the game doesn't report them promptly), and nothing runs while you have no pet. It also draws names in Russian, Korean or Chinese. The swing timer runs nothing while neither hand swings, the cast bar listens to your casts only while it's on, and a warrior's or rogue's casts aren't looked up for a mana cost.
+- The five-second rule starts after a spell whose mana cost the game keeps hidden (FrogLib 1.27.0).
+
+- **What's new box**: the first login after an update shows what changed since the version you last played, in a box you close with Escape (one box for every Frog Wizard addon that updated); with the gamepad interface on, one line in chat instead ("XIVPlayer updated to 0.11.1 - what's new: /xivp"). The settings have a new What's new page with this version's notes and the two before, and XIVPlayer's page in Options > AddOns shows this version's. Nothing on a new install, and in a fight it waits until it's over.
+
 ## 0.11.0
 
 - **PvP flag**: while you're flagged for PvP, your faction's PvP badge shows left of the HP gauge (the free-for-all one where everyone fights everyone), with the time left before the flag drops under it once it's counting down. It's on by default; a new **Status** tab turns it and the countdown on or off, sizes it and nudges it. Unlock the bar (Layout) to see a sample while you place it.
