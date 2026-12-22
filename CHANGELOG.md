@@ -1,5 +1,9 @@
 # XIVPlayer
 
+## 0.12.0
+
+- **MP gauge on its own**: Layout has "Detach the MP gauge". Turned on, both gauges stay where they are, and while the bar is unlocked you can drag MP anywhere by itself (or type its place in the new MP position row). HP keeps the cast bar, swing timers, buffs and PvP badge; debuffs stay over MP. The cast bar and swing timers stay put too. The mana gauge a druid's forms show sits beside MP and goes with it, and clicking either gauge still targets you. Turn it off to put MP back beside HP at the gap.
+
 ## 0.11.1
 
 - **Type where things go**: the Layout, Pet and Pet's target pages have a Position row, x and y of the frame's middle from the middle of the screen (right and up are +), so you can line frames up exactly. Type a number and press Enter, or use - and + (shift-click for 10); the numbers follow along while you drag. Every number in the settings can be typed now as well as stepped with - and +: click it, type, press Enter (Escape puts it back). That covers the cast bar's and swing timers' left/right and up/down too.

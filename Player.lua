@@ -12,6 +12,8 @@ ns.defaults = {
     -- Between the HP and MP gauges, up to the screen's width, so the two can sit either side of the
     -- action bars (the bar is centred on its position, so they spread out evenly).
     spacing = 28,
+    -- The MP gauge on its own, dragged anywhere while unlocked (powerPoint: its place, set when it's detached).
+    detachPower = false,
     style = "framed", -- "framed": FFXIV's gold-rimmed parameter bar; "line": thin glowing line
     texture = "Interface\\Buttons\\WHITE8X8",
     colorMode = "xiv", -- "xiv": FFXIV colours; "wow": WoW's power colours
@@ -147,10 +149,17 @@ function Player:Init()
     -- Dragged while unlocked; the tint marks it (FrogLib's Mover.lua).
     FrogLib.Mover.Make(frame, { save = function(point) ns.db.point = point end, tint = 6 })
     self.frame = frame
+    -- The MP side (and the forms' mana gauge beside it), a child so it takes the bar's scale and dimming:
+    -- next to HP at the gap, or on its own when detached.
+    local powerFrame = CreateFrame("Frame", "XIVPlayerPowerFrame", frame)
+    powerFrame:SetClampedToScreen(true)
+    powerFrame:SetMovable(true)
+    FrogLib.Mover.Make(powerFrame, { save = function(point) ns.db.powerPoint = point end, tint = 6 })
+    self.powerFrame = powerFrame
 
     self.health = Block(frame, "HP")
-    self.power = Block(frame, "MP")
-    self.mana = Block(frame, "MP")
+    self.power = Block(powerFrame, "MP")
+    self.mana = Block(powerFrame, "MP")
     ShowBlock(self.mana, false)
     self.health.gauge.bar:SetPoint("TOPLEFT")
     self.health.gauge:EnableHeal()
@@ -216,16 +225,29 @@ function Player:Apply()
     frame:SetScale(db.scale)
     frame:ClearAllPoints()
     frame:SetPoint(db.point[1], UIParent, db.point[3], db.point[4], db.point[5])
-    frame:SetSize(db.width * 2 + db.spacing, db.height + db.numberSize + 8)
+    local height = db.height + db.numberSize + 8
+    local detached = db.detachPower and db.powerPoint
+    frame:SetSize(detached and db.width or db.width * 2 + db.spacing, height)
     frame:EnableMouse(not db.locked)
     frame.unlockTint:SetShown(not db.locked)
+    local powerFrame = self.powerFrame
+    powerFrame:SetSize(db.width, height)
+    powerFrame:ClearAllPoints()
+    if detached then
+        local point = db.powerPoint
+        powerFrame:SetPoint(point[1], UIParent, point[3], point[4], point[5])
+    else
+        powerFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", db.width + db.spacing, 0)
+    end
+    powerFrame:EnableMouse(detached and not db.locked or false)
+    powerFrame.unlockTint:SetShown(detached and not db.locked or false)
 
     StyleBlock(self.health, db)
     StyleBlock(self.power, db)
     StyleBlock(self.mana, db)
     ns.Media:SetFont(self.health.shield, db.font, math.max(db.labelSize + 2, math.floor(db.numberSize * 0.6)), db.outline)
     self.power.gauge.bar:ClearAllPoints()
-    self.power.gauge.bar:SetPoint("LEFT", self.health.gauge.bar, "RIGHT", db.spacing, 0)
+    self.power.gauge.bar:SetPoint("TOPLEFT", powerFrame)
     -- Outside the frame's bounds on purpose: growing it would move the gauges, and the click button
     -- can't be resized in combat. With the gauges spread far apart it stays near MP.
     self.mana.gauge.bar:ClearAllPoints()
@@ -263,10 +285,9 @@ local function AcrossFraction(point)
     return point:find("LEFT") and 0 or point:find("RIGHT") and 1 or 0.5
 end
 
--- Places the button over the part of the bar from `left` to `left + width` (its full height), with
--- the bar's own anchor point and offsets, so it follows the bar through UI scale changes.
-local function PlaceOver(button, db, frameWidth, frameHeight, left, width)
-    local point = db.point
+-- Places the button over the part of a frame placed at `point` from `left` to `left + width` (its full
+-- height), with the frame's own anchor point and offsets, so it follows it through UI scale changes.
+local function PlaceOver(button, db, point, frameWidth, frameHeight, left, width)
     local across = AcrossFraction(point[1])
     button:SetScale(db.scale)
     button:ClearAllPoints()
@@ -289,15 +310,24 @@ function Player:SetupClicks()
         self.clickPower = Secure.UnitButton("XIVPlayerClickPower", "player", { menu = "XIVPlayerClickMenu" })
     end
     local frameWidth, frameHeight = self.frame:GetSize()
-    -- Each half reaches into the gap by up to 16, so at the usual gap they meet in the middle
-    -- and cover the whole bar, as the single button did before.
-    local reach = math.min(db.spacing / 2, 16)
-    PlaceOver(self.click, db, frameWidth, frameHeight, 0, db.width + reach)
-    PlaceOver(self.clickPower, db, frameWidth, frameHeight, db.width + db.spacing - reach, db.width + reach)
+    if db.detachPower and db.powerPoint then
+        PlaceOver(self.click, db, db.point, frameWidth, frameHeight, 0, db.width)
+        PlaceOver(self.clickPower, db, db.powerPoint, db.width, frameHeight, 0, db.width)
+    else
+        self:PlaceClicksTogether(db, frameWidth, frameHeight)
+    end
     -- Off while unlocked, so the bar can be dragged.
     local shown = db.clicks and db.locked
     self.click:SetShown(shown)
     self.clickPower:SetShown(shown)
+end
+
+function Player:PlaceClicksTogether(db, frameWidth, frameHeight)
+    -- Each half reaches into the gap by up to 16, so at the usual gap they meet in the middle
+    -- and cover the whole bar, as the single button did before.
+    local reach = math.min(db.spacing / 2, 16)
+    PlaceOver(self.click, db, db.point, frameWidth, frameHeight, 0, db.width + reach)
+    PlaceOver(self.clickPower, db, db.point, frameWidth, frameHeight, db.width + db.spacing - reach, db.width + reach)
 end
 
 ------------------------------------------------------------------------------
@@ -453,6 +483,25 @@ function Player:CentreHorizontally()
     ns.Refresh()
 end
 
+-- Detaching leaves both gauges where they were: MP gets its own point at its place now, and the bar's
+-- point moves so HP stays put as the bar shrinks to one gauge (and back when attached again).
+function Player:SetDetached(detached)
+    local db = ns.db
+    if detached == (db.detachPower and db.powerPoint ~= nil) then return end
+    local shift = math.floor(AcrossFraction(db.point[1]) * (db.width + db.spacing) + 0.5)
+    -- The cast bar and swing timers sit on the bar's middle, which moves by half the dropped part.
+    local half = math.floor((db.width + db.spacing) / 2 + 0.5) * (detached and 1 or -1)
+    if detached then
+        local left, bottom = self.powerFrame:GetLeft(), self.powerFrame:GetBottom()
+        if not left then return end
+        db.powerPoint = { "BOTTOMLEFT", "UIParent", "BOTTOMLEFT", math.floor(left + 0.5), math.floor(bottom + 0.5) }
+    end
+    db.point = { db.point[1], "UIParent", db.point[3], db.point[4] + (detached and -shift or shift), db.point[5] }
+    db.cast.x = db.cast.x + half
+    db.swing.x = db.swing.x + half
+    db.detachPower = detached
+end
+
 local function BuildLayout(page)
     local db = ns.db
     local place = UI.Placer()
@@ -467,6 +516,13 @@ local function BuildLayout(page)
     place(UI.Stepper(page, "Gauge width", 80, 500, 10, db, "width"), 26)
     place(UI.Stepper(page, "Gauge height", 2, 20, 1, db, "height"), 26)
     -- Up to the whole screen: the gauges can sit either side of the action bars.
+    place(UI.Checkbox(page, "Detach the MP gauge (drag it on its own while unlocked)",
+        function() return db.detachPower end, function(value) Player:SetDetached(value) end), 28)
+    place(UI.Position(page, "MP position", function() return Player.powerFrame end,
+        function() return db.powerPoint or { "BOTTOMLEFT", "UIParent", "BOTTOMLEFT",
+            Player.powerFrame:GetLeft() or 0, Player.powerFrame:GetBottom() or 0 } end,
+        function(point) if db.detachPower then db.powerPoint = point end end), 26)
+    place(UI.Help(page, "Detached, the MP gauge keeps its own place; the gap below is for an attached one.", 400), 22)
     place(UI.Slider(page, "Gap between gauges", 0, 120, 2, db, "spacing", MaxGap), 28)
     local centre = UI.Button(page, "Centre the bar across the screen", 230)
     place(centre, 26, 150)

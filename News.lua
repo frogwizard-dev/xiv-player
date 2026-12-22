@@ -2,6 +2,9 @@
 -- the What's new box and page. Don't edit this: edit CHANGELOG.md.
 local _, ns = ...
 ns.news = {
+    { "0.12.0", [=[
+- **MP gauge on its own**: Layout has "Detach the MP gauge". Turned on, both gauges stay where they are, and while the bar is unlocked you can drag MP anywhere by itself (or type its place in the new MP position row). HP keeps the cast bar, swing timers, buffs and PvP badge; debuffs stay over MP. The cast bar and swing timers stay put too. The mana gauge a druid's forms show sits beside MP and goes with it, and clicking either gauge still targets you. Turn it off to put MP back beside HP at the gap.
+]=] },
     { "0.11.1", [=[
 - **Type where things go**: the Layout, Pet and Pet's target pages have a Position row, x and y of the frame's middle from the middle of the screen (right and up are +), so you can line frames up exactly. Type a number and press Enter, or use - and + (shift-click for 10); the numbers follow along while you drag. Every number in the settings can be typed now as well as stepped with - and +: click it, type, press Enter (Escape puts it back). That covers the cast bar's and swing timers' left/right and up/down too.
 
@@ -15,9 +18,5 @@ ns.news = {
 - The resting "Zzz" settings moved to the Status tab too, and the Zzz moves out past the PvP badge while both show.
 - Lighter with the swing timer off (the default): it no longer listens to every target change, fight and haste change, and stops turning the game's swing range check back on.
 - Shared code (FrogLib 1.26.0): the PvP badge's sample.
-]=] },
-    { "0.10.3", [=[
-- **Spell IDs can be turned off**: the "Spell ID: 123" line on buff and spell tooltips now has a setting, "Show Spell IDs on buff and spell tooltips", on the Buffs and Debuffs tabs. It's on by default, as before; untick it to keep tooltips clean.
-- With Personal Resource Tweaks loaded too, the line shows once, and while either addon has it on. Shared code (FrogLib 1.25.0).
 ]=] },
 }
