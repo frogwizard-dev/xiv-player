@@ -2,6 +2,10 @@
 -- the What's new box and page. Don't edit this: edit CHANGELOG.md.
 local _, ns = ...
 ns.news = {
+    { "0.12.1", [=[
+- **Every rank counts**: a buff in your whitelist or blacklist covers all its ranks, so a list made at one rank keeps working once you learn the next, and another player's rank of it counts too.
+- The list editor is FrogLib's now (shared with XIVParty); it works as before (FrogLib 1.32.0).
+]=] },
     { "0.12.0", [=[
 - **MP gauge on its own**: Layout has "Detach the MP gauge". Turned on, both gauges stay where they are, and while the bar is unlocked you can drag MP anywhere by itself (or type its place in the new MP position row). HP keeps the cast bar, swing timers, buffs and PvP badge; debuffs stay over MP. The cast bar and swing timers stay put too. The mana gauge a druid's forms show sits beside MP and goes with it, and clicking either gauge still targets you. Turn it off to put MP back beside HP at the gap.
 ]=] },
@@ -12,11 +16,5 @@ ns.news = {
 - The five-second rule starts after a spell whose mana cost the game keeps hidden (FrogLib 1.27.0).
 
 - **What's new box**: the first login after an update shows what changed since the version you last played, in a box you close with Escape (one box for every Frog Wizard addon that updated); with the gamepad interface on, one line in chat instead ("XIVPlayer updated to 0.11.1 - what's new: /xivp"). The settings have a new What's new page with this version's notes and the two before, and XIVPlayer's page in Options > AddOns shows this version's. Nothing on a new install, and in a fight it waits until it's over.
-]=] },
-    { "0.11.0", [=[
-- **PvP flag**: while you're flagged for PvP, your faction's PvP badge shows left of the HP gauge (the free-for-all one where everyone fights everyone), with the time left before the flag drops under it once it's counting down. It's on by default; a new **Status** tab turns it and the countdown on or off, sizes it and nudges it. Unlock the bar (Layout) to see a sample while you place it.
-- The resting "Zzz" settings moved to the Status tab too, and the Zzz moves out past the PvP badge while both show.
-- Lighter with the swing timer off (the default): it no longer listens to every target change, fight and haste change, and stops turning the game's swing range check back on.
-- Shared code (FrogLib 1.26.0): the PvP badge's sample.
 ]=] },
 }

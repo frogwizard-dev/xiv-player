@@ -64,10 +64,8 @@ end
 local function Blacklist(kind)
     local settings = ns.db[kind]
     local filters = {}
-    for _, spellID in ipairs(settings.blacklist) do
-        filters.excludeSpellIDs = filters.excludeSpellIDs or {}
-        filters.excludeSpellIDs[spellID] = true
-    end
+    -- Each listed spell with all its ranks (FrogLib's Ranks), so another rank of it is hidden too.
+    if #settings.blacklist > 0 then filters.excludeSpellIDs = FrogLib.Ranks.Set(settings.blacklist) end
     if (settings.maxMinutes or 0) > 0 then filters.maxDuration = settings.maxMinutes * 60 end
     return next(filters) and filters or nil, table.concat(settings.blacklist, ",") .. "|" .. (settings.maxMinutes or 0)
 end
@@ -112,7 +110,8 @@ local function SetGroup(kind, key, on, filters, given)
     if state.on[key] ~= on and pcall(container.SetAuraGroupEnabled, container, key, on) then state.on[key] = on end
 end
 
-local function OnlySpell(spellID) return { includeSpellIDs = { [spellID] = true } } end
+-- The spell, any rank of it.
+local function OnlySpell(spellID) return { includeSpellIDs = FrogLib.Ranks.Set({ spellID }) } end
 
 -- The groups as the settings want them.
 local function Sync(kind)
@@ -121,7 +120,14 @@ local function Sync(kind)
     if not container then return end
     local state = groups[kind]
     local ordered = Ordered(kind)
-    local listed = ordered and settings.list or {}
+    -- A spell another rank of which is listed higher up is left out: both groups would show the same buff.
+    local listed, covered = {}, {}
+    for _, spellID in ipairs(ordered and settings.list or {}) do
+        if not covered[spellID] then
+            listed[#listed + 1] = spellID
+            FrogLib.Ranks.Set({ spellID }, covered)
+        end
+    end
     for i, spellID in ipairs(listed) do
         local key = "w" .. i
         if state.on[key] == nil then
@@ -187,11 +193,7 @@ end
 -- without knowing its ID)
 ------------------------------------------------------------------------------
 
-local SpellInfo, ScrollList, Fill = UI.SpellInfo, UI.ScrollList, UI.FillList
 local function Say(text) FrogLib.Util.Say("|cfff5dc8fXIVPlayer|r: " .. text) end -- in combat, after it
-local function ShowPicker(window, kind, onAdd)
-    UI.AuraPicker(window, kind, onAdd, Say)
-end
 
 local BUFF_MODES = UI.Options("whitelist", "Whitelist: only these", "blacklist", "Blacklist: all except these")
 
@@ -251,91 +253,10 @@ function Auras.BuildPage(page, kind)
     end
     Relabel()
 
-    local function AddID(spellID)
-        spellID = tonumber(spellID)
-        if not spellID then return end
-        if not SpellInfo(spellID) then
-            Say("No spell with ID " .. tostring(spellID))
-            return
-        end
-        local spellIDs = SpellIDs()
-        for _, listed in ipairs(spellIDs) do
-            if listed == spellID then return end
-        end
-        table.insert(spellIDs, spellID)
-        RefreshList()
-        ns.Refresh()
-    end
-
-    local idBox = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
-    idBox:SetSize(90, 20)
-    idBox:SetAutoFocus(false)
-    idBox:SetNumeric(true)
-    place(idBox, 22, 6)
-    local add = UI.Button(page, "Add ID", 70)
-    add:SetPoint("LEFT", idBox, "RIGHT", 6, 0)
-    local pick = UI.Button(page, "Pick from my current " .. kind, 190)
-    pick:SetPoint("LEFT", add, "RIGHT", 6, 0)
-    local preview = UI.Label(page, "", "GameFontHighlightSmall")
-    place(preview, 20, 6)
-    idBox:SetScript("OnTextChanged", function(self)
-        preview:SetText(SpellInfo(tonumber(self:GetText()) or 0) or "")
-    end)
-    idBox:SetScript("OnEnterPressed", function(self)
-        AddID(self:GetText())
-        self:SetText("")
-        self:ClearFocus()
-    end)
-    idBox:SetScript("OnEscapePressed", idBox.ClearFocus)
-    add:SetScript("OnClick", function()
-        AddID(idBox:GetText())
-        idBox:SetText("")
-    end)
-    pick:SetScript("OnClick", function() ShowPicker(ns.window, kind, AddID) end)
-    page:HookScript("OnHide", function()
-        local picker = ns.window and ns.window.frogPicker
-        if picker then picker:Hide() end
-    end)
-
-    local list = ScrollList(page, 400, buffs and 130 or 104)
-    place(list, 0)
-
-    function RefreshList()
-        local spellIDs, ordered = SpellIDs(), Ordered(kind)
-        Fill(list, spellIDs, function(row, spellID, i)
-            local name, icon = SpellInfo(spellID)
-            row.icon:SetTexture(icon or 134400)
-            row.text:SetText((name or "Unknown spell") .. " |cff888888(" .. spellID .. ")|r")
-            if not row.remove then
-                row.remove = UI.Button(row, "X", 24, 20)
-                row.remove:SetPoint("RIGHT", -2, 0)
-                row.down = UI.Button(row, "Dn", 36, 20)
-                row.down:SetPoint("RIGHT", row.remove, "LEFT", -2, 0)
-                row.up = UI.Button(row, "Up", 36, 20)
-                row.up:SetPoint("RIGHT", row.down, "LEFT", -2, 0)
-            end
-            row.up:SetShown(ordered)
-            row.down:SetShown(ordered)
-            row.up:SetEnabled(i > 1)
-            row.down:SetEnabled(i < #spellIDs)
-            row.remove:SetScript("OnClick", function()
-                table.remove(spellIDs, i)
-                RefreshList()
-                ns.Refresh()
-            end)
-            row.up:SetScript("OnClick", function()
-                spellIDs[i], spellIDs[i - 1] = spellIDs[i - 1], spellIDs[i]
-                RefreshList()
-                ns.Refresh()
-            end)
-            row.down:SetScript("OnClick", function()
-                spellIDs[i], spellIDs[i + 1] = spellIDs[i + 1], spellIDs[i]
-                RefreshList()
-                ns.Refresh()
-            end)
-        end)
-    end
-    RefreshList()
+    local spells = UI.SpellList(page, place, { list = SpellIDs, kind = kind, height = buffs and 130 or 104,
+        owner = function() return ns.window end, say = Say, ordered = function() return Ordered(kind) end,
+        changed = ns.Refresh })
+    RefreshList = spells.Refresh
 end
 
 -- Spell IDs on aura and spell tooltips, so adding to a list is "hover, read, type" (FrogLib's, one line

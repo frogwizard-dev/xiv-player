@@ -1,5 +1,10 @@
 # XIVPlayer
 
+## 0.12.1
+
+- **Every rank counts**: a buff in your whitelist or blacklist covers all its ranks, so a list made at one rank keeps working once you learn the next, and another player's rank of it counts too.
+- The list editor is FrogLib's now (shared with XIVParty); it works as before (FrogLib 1.32.0).
+
 ## 0.12.0
 
 - **MP gauge on its own**: Layout has "Detach the MP gauge". Turned on, both gauges stay where they are, and while the bar is unlocked you can drag MP anywhere by itself (or type its place in the new MP position row). HP keeps the cast bar, swing timers, buffs and PvP badge; debuffs stay over MP. The cast bar and swing timers stay put too. The mana gauge a druid's forms show sits beside MP and goes with it, and clicking either gauge still targets you. Turn it off to put MP back beside HP at the gap.
